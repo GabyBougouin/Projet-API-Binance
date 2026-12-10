@@ -5,23 +5,30 @@ import requests
 
 class BinanceAPI:
     #--------------------------------------------------#
-    def __init__(self):
+    def __init__(self, interactive=True):
+        # interactive=True  : usage console (print + question "save ?")
+        # interactive=False : usage serveur (aucun print/input, voir server.py)
         self.BASE = "https://data-api.binance.vision"
         self.r = None
+        self.interactive = interactive
+    #--------------------------------------------------#
+    def log(self, *args):
+        if self.interactive:
+            print(*args)
     #--------------------------------------------------#
     def pingBinance(self):                  # -1-
         self.r = requests.get(f"{self.BASE}/api/v3/ping", timeout=5) # timeout = seconds
         status = self.r.status_code
-        print(status)
+        self.log(status)
         self.askForSave(status)
         return status
     
     def get(self, path: str, **params):                  # -2-
         self.r = requests.get(f"{self.BASE}{path}", params=params, timeout=5)
-        print(self.verifStatus(self.r.status_code)[1])
+        self.log(self.verifStatus(self.r.status_code)[1])
         
         data = self.r.json()
-        print(data)
+        self.log(data)
         
         self.askForSave(data)
         return data
@@ -30,54 +37,58 @@ class BinanceAPI:
         lisOfTokens = tokens.split()
         if tokens == "" or len(lisOfTokens) == 0:
             return None
-        for tokenTest in lisOfTokens:
-            if requests.get(f"{self.BASE}/api/v3/ticker/price", params={"symbol":tokenTest}, timeout=5).status_code/100 == 4:
-                print("ERROR, token:", '"'+tokenTest+'"', "doesn't exist") # temporaire/Debug
-                return None
-        print("List of tokens:", lisOfTokens)
+        if self.interactive:
+            # verification token par token (message precis en console).
+            # En mode serveur on s'en passe : la requete groupee ci-dessous
+            # est refusee par Binance (4xx) si un token est invalide.
+            for tokenTest in lisOfTokens:
+                if requests.get(f"{self.BASE}/api/v3/ticker/price", params={"symbol":tokenTest}, timeout=5).status_code/100 == 4:
+                    print("ERROR, token:", '"'+tokenTest+'"', "doesn't exist") # temporaire/Debug
+                    return None
+        self.log("List of tokens:", lisOfTokens)
         if len(lisOfTokens)==1:
             params = {"symbol":lisOfTokens[0]}
         elif len(lisOfTokens)>1:
             params = {"symbols": json.dumps(lisOfTokens, separators=(',', ':'))}
             
         self.r = requests.get(f"{self.BASE}/api/v3/ticker/price", params=params, timeout=5)
-        print(self.verifStatus(self.r.status_code)[1])
+        self.log(self.verifStatus(self.r.status_code)[1])
+        if self.r.status_code >= 400:   # token invalide (Binance repond 400)
+            return None
             
         data = self.r.json()
-        print(data)
+        self.log(data)
         
         self.askForSave(data) 
         return data
     
     def getAllSymbols(self):                  # -4-
         self.r = requests.get(f"{self.BASE}/api/v3/exchangeInfo", timeout=5)
-        print(self.verifStatus(self.r.status_code)[1])
+        self.log(self.verifStatus(self.r.status_code)[1])
+        self.r.raise_for_status()
         
         data = self.r.json()["symbols"] # symbols[0] correspond aux symbols de la liste et non pas aux autres données liées à celle-ci
         symbols = ""
         for symbol in data:
             symbols += symbol["symbol"]+"\n"
-        print(symbols)
+        self.log(symbols)
         self.askForSave(symbols)      
         return data
     
-    def getTopSymbols(self): # Optionnel, en dehors du devoir     -5-
+    def getTopSymbols(self, limit=20): # Optionnel, en dehors du devoir     -5-
             # Fonction pas encore au maximum fini
             self.r = requests.get(f"{self.BASE}/api/v3/ticker/24hr", timeout=5)
-            print(self.verifStatus(self.r.status_code)[1])
+            self.log(self.verifStatus(self.r.status_code)[1])
+            self.r.raise_for_status()
             
             data = self.r.json()
-            symbols, volume = "", ""
-            for item in data:
-                symbols += item["symbol"]+"\n"
-                volume += str(item["volume"])+"\n"
             # Garder les paires en USDT
             symbols = [item for item in data 
                        if item["symbol"].endswith("USDT")]
             symbols.sort(key=lambda item: float(item["quoteVolume"]), reverse=True) # trier par volume echangé
-            symbols = symbols[:20] # récuperer les 20 premières
+            symbols = symbols[:limit] # récuperer les "limit" premières (20 par défaut)
             for item in symbols:
-                print(item["symbol"], "Volume:", item["quoteVolume"])
+                self.log(item["symbol"], "Volume:", item["quoteVolume"])
             
             
             self.askForSave(symbols)      
@@ -104,6 +115,8 @@ class BinanceAPI:
             return (False, "ERROR 404 not found")
     # ------------SAVE------------ #     (en dehors du devoir)
     def askForSave(self, item):
+        if not self.interactive:
+            return
         if input("Do you want save ? (to save -> yes) >>> ") == "yes":
             self.save(item)   
     def save(self, results):
@@ -141,18 +154,23 @@ def menu(bapi):
         case 5:
             bapi.getTopSymbols()
 # ------------------------------------- #
-bapi = BinanceAPI()  
-run = True
-while run:
-    menu(bapi)
-    rep = input("Do you want continue ? (yes or enter | to continue) ")
-    if rep != "yes" and rep != "":
-        run = False
+def main():
+    bapi = BinanceAPI()
+    run = True
+    while run:
+        menu(bapi)
+        rep = input("Do you want continue ? (yes or enter | to continue) ")
+        if rep != "yes" and rep != "":
+            run = False
 
 
-# # -----------------FIN----------------- #
-print("--------------")
-input("fin\n>")
+    # # -----------------FIN----------------- #
+    print("--------------")
+    input("fin\n>")
+
+
+if __name__ == "__main__":   # le menu ne se lance plus a l'import (server.py importe ce fichier)
+    main()
         
         
 """
