@@ -1,5 +1,7 @@
-import requests
 import json
+
+import requests
+
 
 class BinanceAPI:
     #--------------------------------------------------#
@@ -16,7 +18,7 @@ class BinanceAPI:
     
     def get(self, path: str, **params):                  # -2-
         self.r = requests.get(f"{self.BASE}{path}", params=params, timeout=5)
-        print(self.verifStatus(self.r.status_code))
+        print(self.verifStatus(self.r.status_code)[1])
         
         data = self.r.json()
         print(data)
@@ -26,6 +28,12 @@ class BinanceAPI:
     
     def getTokenPrice(self, tokens):                  # -3-
         lisOfTokens = tokens.split()
+        if tokens == "" or len(lisOfTokens) == 0:
+            return None
+        for tokenTest in lisOfTokens:
+            if requests.get(f"{self.BASE}/api/v3/ticker/price", params={"symbol":tokenTest}, timeout=5).status_code/100 == 4:
+                print("ERROR, token:", '"'+tokenTest+'"', "doesn't exist") # temporaire/Debug
+                return None
         print("List of tokens:", lisOfTokens)
         if len(lisOfTokens)==1:
             params = {"symbol":lisOfTokens[0]}
@@ -33,7 +41,7 @@ class BinanceAPI:
             params = {"symbols": json.dumps(lisOfTokens, separators=(',', ':'))}
             
         self.r = requests.get(f"{self.BASE}/api/v3/ticker/price", params=params, timeout=5)
-        print(self.verifStatus(self.r.status_code))
+        print(self.verifStatus(self.r.status_code)[1])
             
         data = self.r.json()
         print(data)
@@ -43,7 +51,7 @@ class BinanceAPI:
     
     def getAllSymbols(self):                  # -4-
         self.r = requests.get(f"{self.BASE}/api/v3/exchangeInfo", timeout=5)
-        print(self.verifStatus(self.r.status_code))
+        print(self.verifStatus(self.r.status_code)[1])
         
         data = self.r.json()["symbols"] # symbols[0] correspond aux symbols de la liste et non pas aux autres données liées à celle-ci
         symbols = ""
@@ -56,7 +64,7 @@ class BinanceAPI:
     def getTopSymbols(self): # Optionnel, en dehors du devoir     -5-
             # Fonction pas encore au maximum fini
             self.r = requests.get(f"{self.BASE}/api/v3/ticker/24hr", timeout=5)
-            print(self.verifStatus(self.r.status_code))
+            print(self.verifStatus(self.r.status_code)[1])
             
             data = self.r.json()
             symbols, volume = "", ""
@@ -75,22 +83,25 @@ class BinanceAPI:
             self.askForSave(symbols)      
             return symbols
     # -----------CHECK------------ #
-    def verifStatus(self, status):
+    def verifStatus(self, status: int) -> tuple[bool, str]:
         if status != 404:
             status //= 100
             match status:
                 case 1:
-                    return "information:"+str(status)
+                    return (True, "information:"+str(status))
                 case 2:
-                    return "request successful"
+                    return (True, "request successful")
                 case 3:
-                    return "redirection:"+str(status)
+                    return (False, "redirection:"+str(status))
                 case 4:
-                    return "ERROR client:"+str(status)
+                    return (False, "ERROR client:"+str(status))
                 case 5:
-                    return "ERROR server:"+str(status)
+                    return (False, "ERROR server:"+str(status))
+                case _:
+                    return(False, "No responce code")
+            
         else:
-            return "ERROR 404 not found"
+            return (False, "ERROR 404 not found")
     # ------------SAVE------------ #     (en dehors du devoir)
     def askForSave(self, item):
         if input("Do you want save ? (to save -> yes) >>> ") == "yes":
